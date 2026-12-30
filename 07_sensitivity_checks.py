@@ -16,6 +16,7 @@ ROOT = Path(os.environ.get("BRAIN_SCALING_ROOT", str(Path(__file__).resolve().pa
 MAMI = ROOT / "data" / "raw" / "mami" / "data"
 HERE = Path(__file__).resolve().parent
 RES = HERE / "results"
+RES.mkdir(parents=True, exist_ok=True)
 SCANS_CSV = RES / "mami_221_scans_metrics.csv" if (RES / "mami_221_scans_metrics.csv").exists() else ROOT / "data" / "processed" / "mami_221_scans_metrics.csv"
 
 
@@ -61,15 +62,17 @@ def run_gamma_sweep():
 def run_taxonomy_check():
     df_scans = pd.read_csv(SCANS_CSV)
     df_scans["spec_align_10"] = 1.0 - df_scans["spec_div_10"]
+    df_scans["spec_align_20"] = 1.0 - df_scans["spec_div_20"]
     info = pd.read_csv(MAMI / "info" / "info.csv")[["Filename", "Species"]].rename(columns={"Species": "Binomial"})
     df = df_scans.merge(info, on="Filename", how="left")
     sp_clean = df["Binomial"].astype(str).str.strip().str.replace(r"\s+", " ", regex=True).str.lower()
 
     def eval_group(gcol, label):
-        sp = df.groupby(gcol, as_index=False)[["log10_BR", "spec_align_10", "path_compression_ratio"]].mean()
-        ra, _ = stats.pearsonr(sp["log10_BR"], sp["spec_align_10"])
+        sp = df.groupby(gcol, as_index=False)[["log10_BR", "spec_align_10", "spec_align_20", "path_compression_ratio"]].mean()
+        ra10, _ = stats.pearsonr(sp["log10_BR"], sp["spec_align_10"])
+        ra20, _ = stats.pearsonr(sp["log10_BR"], sp["spec_align_20"])
         rc, _ = stats.pearsonr(sp["log10_BR"], sp["path_compression_ratio"])
-        print(f"{label:38s}: n={len(sp):3d}, align r={ra:.3f}, comp r={rc:.3f}")
+        print(f"{label:38s}: n={len(sp):3d}, align(K=10) r={ra10:.3f}, align(K=20) r={ra20:.3f}, comp r={rc:.3f}")
 
     # 1. Merge Sus scrofa (Porcine / Wild Boar) & Oryctolagus cuniculus (Rabbit / Wild Rabbit), split Oryx by Binomial
     g1 = df["Name"].replace({"Wild Boar": "Porcine", "Wild Rabbit": "Rabbit"}).copy()

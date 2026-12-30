@@ -1,29 +1,28 @@
-import os
 """Fixed-fraction slowing sensitivity analysis for paired delayed Kuramoto runs."""
 import os
 for var in ('MKL_NUM_THREADS','OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','NUMEXPR_NUM_THREADS'):
     os.environ[var]='1'
 from pathlib import Path
-import base64, zlib, xml.etree.ElementTree as ET
 import time, argparse, concurrent.futures as cf
 import numpy as np
 import pandas as pd
 from scipy.spatial.distance import pdist,squareform
+from mesh_utils import vertices
 
 HERE=Path(__file__).resolve().parent
+OUT=HERE/'results'
 HUMAN='Human (HCP-200)'
 CONDS=['intact','gain75','edge5','slow25','slow50','slow75']
-def vertices(path):
-    a=ET.parse(path).getroot().find('.//DataArray')
-    raw=base64.b64decode(a.find('Data').text)
-    if 'GZip' in a.attrib.get('Encoding',''): raw=zlib.decompress(raw)
-    return np.frombuffer(raw,dtype=np.float32).reshape(-1,3).astype(float)
+FIXED_CONDS=['fixed_intact','fixed_slow25','fixed_slow50','fixed_slow75']
 def matrices(root):
     md=root/'mami/data'
     hd=root/'human_enigma'
     meta=pd.read_csv(md/'info/info.csv').merge(pd.read_csv(md/'info/extra_info.csv'),on=['Order','Filename'])
     one=meta.sort_values('SNR',ascending=False).drop_duplicates('Name').set_index('Name')
-    sample=pd.read_csv(HERE/'results/cohort.csv')
+    cohort_path=HERE/'kuramoto_cohort.csv'
+    if not cohort_path.exists():
+        cohort_path=OUT/'cohort.csv'
+    sample=pd.read_csv(cohort_path)
     assert len(sample)==sample.Name.nunique()==34
     for row in sample.itertuples():
         if row.Name==HUMAN:
@@ -86,23 +85,29 @@ def run(task):
     name,fn,order,V,W,D=item
     par,details=setup(W,D,V,cond)
     return [[name,fn,order,V,cond,s,sim(par,s)]+details for s in seeds]
-def main():
-    ap=argparse.ArgumentParser()
-    ap.add_argument('--raw',type=Path,default=Path(os.environ.get('BRAIN_SCALING_ROOT',str(Path(__file__).resolve().parent)))/'data/raw')
-    ap.add_argument('--workers',type=int,default=8)
-    ap.add_argument('--fixed',action='store_true',help='Run the volume-independent ceiling sensitivity separately')
-    args=ap.parse_args()
-    conds=['fixed_intact','fixed_slow25','fixed_slow50','fixed_slow75'] if args.fixed else CONDS
-    items=list(matrices(args.raw))
+def run_batch(items,conds,out_csv,workers):
+    OUT.mkdir(parents=True,exist_ok=True)
     tasks=[(m,c,list(range(20))) for m in items for c in conds]
     t=time.monotonic()
     import csv
-    with open(HERE/'results'/('fixed_runs.csv' if args.fixed else 'runs.csv'),'w',newline='') as f, cf.ProcessPoolExecutor(args.workers) as pool:
+    with open(out_csv,'w',newline='') as f, cf.ProcessPoolExecutor(workers) as pool:
         wr=csv.writer(f)
         wr.writerow('Name Filename Order BR condition seed R mean_v_m_s mean_delay_ms mean_rounded_ms'.split())
         for k,r in enumerate(pool.map(run,tasks),1):
             wr.writerows(r)
             f.flush()
-            if k%6==0: print(k,len(tasks),r[0][0],round(time.monotonic()-t,1),flush=True)
+            if k%6==0 or k==len(tasks): print(out_csv.name,k,len(tasks),r[0][0],round(time.monotonic()-t,1),flush=True)
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument('--raw',type=Path,default=Path(os.environ.get('BRAIN_SCALING_ROOT',str(Path(__file__).resolve().parent)))/'data/raw')
+    ap.add_argument('--workers',type=int,default=8)
+    ap.add_argument('--fixed',action='store_true',help='Run only the volume-independent 3.2 m/s ceiling sensitivity')
+    ap.add_argument('--main-only',action='store_true',help='Run only the main 6 conditions (skip fixed ceiling)')
+    args=ap.parse_args()
+    items=list(matrices(args.raw))
+    if not args.fixed:
+        run_batch(items,CONDS,OUT/'runs.csv',args.workers)
+    if not args.main_only:
+        run_batch(items,FIXED_CONDS,OUT/'fixed_runs.csv',args.workers)
 if __name__=='__main__':main()
 

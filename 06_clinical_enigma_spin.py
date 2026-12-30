@@ -1,13 +1,18 @@
-import os
 """Reproduce the human spatial analysis and compare with unmodified structural weights."""
-from simulate import vertices, HERE
-import numpy as np,pandas as pd, argparse
+import os
+import argparse
 from pathlib import Path
+import numpy as np
+import pandas as pd
 from scipy.spatial.distance import pdist, squareform, cdist
 from scipy.sparse.csgraph import shortest_path
 from scipy.optimize import linear_sum_assignment
 from statsmodels.stats.multitest import multipletests
+from mesh_utils import vertices
+
+HERE=Path(__file__).resolve().parent
 OUT=HERE/'results'
+OUT.mkdir(parents=True,exist_ok=True)
 ap=argparse.ArgumentParser()
 ap.add_argument('--raw',type=Path,default=Path(os.environ.get('BRAIN_SCALING_ROOT',str(Path(__file__).resolve().parent)))/'data/raw')
 hd=ap.parse_args().raw/'human_enigma'
@@ -69,3 +74,24 @@ df=pd.DataFrame(rows,columns='rotation comparator map fast geo SC delta null_mea
 df.to_csv(OUT/'clinical_spins.csv',index=False)
 print(df.iloc[:8].round(5).to_string(index=False))
 print(df[df['map']=='mean'].round(5).to_string(index=False))
+
+s200_lab=hd/'schaefer_200_conte69.csv'
+s200_sc=hd/'strucMatrix_ctx_schaefer_200.csv'
+if s200_lab.exists() and s200_sc.exists():
+    lab200=pd.read_csv(s200_lab,header=None)[0].values
+    C200=np.array([v[lab200==k].mean(0) for k in range(1,201)])
+    D200=squareform(pdist(C200))
+    W200=np.maximum(np.nan_to_num(pd.read_csv(s200_sc,header=None).values,nan=0.),0.)
+    W200=.5*(W200+W200.T); np.fill_diagonal(W200,0.)
+    iu200=np.triu_indices(200,k=1)
+    # 10-NN cortical manifold path at 1.5 m/s vs variable-speed structural path
+    D_knn=np.full((200,200),np.inf); np.fill_diagonal(D_knn,0.)
+    for i in range(200):
+        for j in np.argsort(D200[i])[1:11]:
+            D_knn[i,j]=D_knn[j,i]=min(D_knn[i,j],D200[i,j])
+    t_geo=shortest_path(D_knn,directed=False)[iu200]/1.5
+    v200=1.5+(3.2*1350**.18-1.5)*W200/(W200.max()+1e-12)
+    t_sc=shortest_path(np.where(W200>0,D200/v200,np.inf),directed=False)[iu200]
+    m_g=float(np.mean(t_geo[np.isfinite(t_geo)]))
+    m_s=float(np.mean(t_sc[np.isfinite(t_sc)]))
+    print(f'\nHCP-200 travel time: geometry={m_g:.2f} ms -> expressway={m_s:.2f} ms ({m_g/m_s:.2f}x speedup)')

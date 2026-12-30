@@ -11,9 +11,10 @@ import statsmodels.api as sm
 
 warnings.filterwarnings("ignore")
 
-BASE_DIR = str(Path(__file__).resolve().parent)
-MAMI_DIR = os.path.join(BASE_DIR, "data", "raw", "mami", "data")
-OUT_DIR = os.path.join(BASE_DIR, "results")
+HERE = Path(__file__).resolve().parent
+DATA_ROOT = Path(os.environ.get("BRAIN_SCALING_ROOT", str(HERE)))
+MAMI_DIR = os.path.join(str(DATA_ROOT), "data", "raw", "mami", "data")
+OUT_DIR = os.path.join(str(HERE), "results")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 
@@ -261,6 +262,9 @@ def main():
     info = pd.read_csv(os.path.join(MAMI_DIR, "info", "info.csv"))
     extra = pd.read_csv(os.path.join(MAMI_DIR, "info", "extra_info.csv"))
     df_meta = info.merge(extra, on=["Order", "Filename"], how="inner")
+    excluded = sorted(set(info["Filename"]) - set(df_meta["Filename"]))
+    if excluded:
+        print(f"Note: {len(excluded)} scans excluded due to Order mismatch between info.csv and extra_info.csv: {excluded}")
 
     results = []
     for _, row in df_meta.iterrows():

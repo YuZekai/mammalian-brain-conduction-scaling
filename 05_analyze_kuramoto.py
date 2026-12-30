@@ -57,32 +57,39 @@ for subset in ['all','MaMI']:
     tab.loc[mask,'p_Holm']=multipletests(tab.loc[mask,'p'],method='holm')[1]
 tab.to_csv(OUT/'statistics.csv',index=False)
 print(tab[tab.outcome.isin(main+['gain75_gap','abs_slow50','abs_slow25','abs_slow75'])].to_string(index=False,float_format=lambda x:'%.4g'%x))
-old=pd.read_csv(OUT/'archived_means.csv')
-for k in ['drop_vel_pct','drop_edge_pct','gap']:
-    old['gap']=old.drop_vel_pct-old.drop_edge_pct
-    print(k,stats.linregress(old.log10_BR,old[k])[:4])
-print('old vs new',stats.pearsonr(old.drop_vel_pct,s.set_index('Name').loc[old.Name].gain75))
+old_path=OUT/'archived_means.csv'
+if old_path.exists():
+    old=pd.read_csv(old_path)
+    for k in ['drop_vel_pct','drop_edge_pct','gap']:
+        old['gap']=old.drop_vel_pct-old.drop_edge_pct
+        print(k,stats.linregress(old.log10_BR,old[k])[:4])
+    print('old vs new',stats.pearsonr(old.drop_vel_pct,s.set_index('Name').loc[old.Name].gain75))
 print('R relative',s.groupby(s.BR>=100).mean(numeric_only=True)[['intact','slow25','slow50','slow75']])
 
-f=pd.read_csv(OUT/'fixed_runs.csv')
-assert len(f)==2720
-u=f.pivot(index=['Name','Order','BR','seed'],columns='condition',values='R')
-assert u.shape==(680,4) and not u.isna().any().any() and u.min().min()>0
-fixed=100*(1-u.div(u.fixed_intact,axis=0))
-fixed=fixed.groupby('Name').mean()
-fixed.to_csv(OUT/'fixed_species.csv')
-rows=[]
-for k in ['fixed_slow25','fixed_slow50','fixed_slow75']:
-    value=fixed.loc[s.Name,k].values
-    for label,limit in [('all',1e4),('MaMI',1e4)]:
-        keep=~s.Name.str.startswith('Human') if label=='MaMI' else s.BR<limit
-        r=stats.linregress(s.logV[keep],value[keep])
-        rows.append([label,k,r.slope,r.rvalue,r.pvalue])
-tab2=pd.DataFrame(rows,columns='subset condition slope r p'.split())
-tab2.to_csv(OUT/'fixed_statistics.csv',index=False)
-print(tab2.to_string(index=False))
+fixed_path=OUT/'fixed_runs.csv'
+if fixed_path.exists():
+    f=pd.read_csv(fixed_path)
+    assert len(f)==2720
+    u=f.pivot(index=['Name','Order','BR','seed'],columns='condition',values='R')
+    assert u.shape==(680,4) and not u.isna().any().any() and u.min().min()>0
+    fixed=100*(1-u.div(u.fixed_intact,axis=0))
+    fixed=fixed.groupby('Name').mean()
+    fixed.to_csv(OUT/'fixed_species.csv')
+    rows=[]
+    for k in ['fixed_slow25','fixed_slow50','fixed_slow75']:
+        value=fixed.loc[s.Name,k].values
+        for label,limit in [('all',1e4),('MaMI',1e4)]:
+            keep=~s.Name.str.startswith('Human') if label=='MaMI' else s.BR<limit
+            r=stats.linregress(s.logV[keep],value[keep])
+            rows.append([label,k,r.slope,r.rvalue,r.pvalue])
+    tab2=pd.DataFrame(rows,columns='subset condition slope r p'.split())
+    tab2.to_csv(OUT/'fixed_statistics.csv',index=False)
+    print(tab2.to_string(index=False))
+
 d=p.groupby('Name').mean()
-template=old[['Name','Order','BR','log10_BR']].copy().set_index('Name')
+template=s[['Name','Order','BR']].copy()
+template['log10_BR']=np.log10(template['BR'])
+template=template.set_index('Name')
 for var,col in zip(['intact','gain75','edge5'],['R_intact','R_vel_loss','R_edge_only']):template[col]=d[var]
 for var,col in zip(['gain75','edge5'],['vel','edge']):
     template['drop_'+col+'_pct']=s.set_index('Name')[var]

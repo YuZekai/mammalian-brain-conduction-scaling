@@ -11,22 +11,11 @@ import statsmodels.api as sm
 
 warnings.filterwarnings("ignore")
 
-BASE_DIR = str(Path(__file__).resolve().parent)
-MAMI_DIR = os.path.join(BASE_DIR, "data", "raw", "mami", "data")
-PROC_DIR = os.path.join(BASE_DIR, "results")
-
-
-ORDER_COLORS = {
-    "Primates": "#D55E00",
-    "Cetartiodactyla": "#0072B2",
-    "Carnivora": "#009E73",
-    "Rodentia": "#E69F00",
-    "Chiroptera": "#CC79A7",
-    "Perissodactyla": "#56B4E9",
-    "Marsupialia": "#8C564B",
-    "Eulipotyphla": "#3B4CC0",
-    "Lagomorpha": "#999933",
-}
+HERE = Path(__file__).resolve().parent
+DATA_ROOT = Path(os.environ.get("BRAIN_SCALING_ROOT", str(HERE)))
+MAMI_DIR = os.path.join(str(DATA_ROOT), "data", "raw", "mami", "data")
+PROC_DIR = os.path.join(str(HERE), "results")
+os.makedirs(PROC_DIR, exist_ok=True)
 
 
 def build_phylogenetic_cov(df_sp):
@@ -321,5 +310,8 @@ def main():
         r_i, p_i = stats.pearsonr(df_ms["log10_BR"], df_ms[f"inter_frac_{sc}"])
         print(f"Scale {sc:3d} ({2*sc:3d} nodes): Fiedler r={r_f:+.3f} (p={p_f:.2e}) | Inter-hemi frac r={r_i:+.3f} (p={p_i:.2e})")
 
-    # =========================================================================
-    print('PGLS and multiscale robustness analysis complete.')
+    print("PGLS and multiscale robustness analysis complete.")
+
+
+if __name__ == "__main__":
+    main()
